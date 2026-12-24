@@ -1,0 +1,30 @@
+# Fuentes descargadas, salidas y trabajo de pruebas: nunca se versionan.
+/src/
+/out/
+/out-*/
+/dist/
+/work/
+*.part
+
+# Binarios y medios: el repositorio solo contiene texto.
+*.exe
+*.dll
+*.a
+*.o
+*.zip
+*.tar
+*.tar.xz
+*.tar.gz
+*.7z
+*.rar
+*.wav
+*.mp3
+*.mp4
+*.mkv
+
+# Patrones privados del barrido de exposición: siempre fuera del repositorio.
+exposure-patterns*.txt
+
+# Python
+__pycache__/
+*.pyc

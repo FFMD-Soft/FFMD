@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "_uso": "FFmpeg de REFERENCIA para las pruebas diferenciales y para generar el corpus. Es GPL y NUNCA se adjunta a releases ni se redistribuye desde este proyecto: las pruebas lo descargan del release oficial de su autor y lo verifican.",
+  "nombre": "gyan.dev FFmpeg 8.1.2 essentials (GPL)",
+  "url": "https://github.com/GyanD/codexffmpeg/releases/download/8.1.2/ffmpeg-8.1.2-essentials_build.zip",
+  "sha256": "db580001caa24ac104c8cb856cd113a87b0a443f7bdf47d8c12b1d740584a2ec",
+  "bytes": 109728040,
+  "carpeta": "ffmpeg-8.1.2-essentials_build/bin",
+  "ejecutables": {
+    "ffmpeg.exe": { "bytes": 101897728, "sha256": "1326dde4c84ff1f96fe6b8916c5bed29e163e9b5dccf995f6f3db069d143ec5e" },
+    "ffprobe.exe": { "bytes": 101692928, "sha256": "b49ccc7c6547b141ad5a2f6ec69cc04323d7133d7704d70b331b904c63eecb07" }
+  },
+  "verificado": "2026-12-24"
+}

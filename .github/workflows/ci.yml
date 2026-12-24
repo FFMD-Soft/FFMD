@@ -1,0 +1,80 @@
+# Integración continua: compila el perfil de producción y ejecuta las pruebas rápidas.
+# No publica nada. No usa pull_request_target. Las PR de forks requieren aprobación
+# (ajuste del repositorio: "Require approval for all external contributors").
+name: ci
+
+# Configuración inicial SOLO MANUAL: ni el primer push ni la reactivación de Actions
+# lanzan nada. Los disparadores push/pull_request se añadirán en una PR revisada cuando
+# el propietario lo autorice (sin pull_request_target y sin secretos en PR de forks).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Sintaxis de scripts
+        run: |
+          for f in scripts/*.sh; do sh -n "$f"; done
+          python3 -I -m py_compile scripts/package.py
+          python3 -I -c 'import json,sys; [json.load(open(p, encoding="utf-8")) for p in sys.argv[1:]]' \
+            versions.lock.json tests/reference.lock.json tests/corpus/manifest.json
+      - name: Barrido de exposición (patrones genéricos)
+        run: |
+          # Sin secretos: solo reglas genéricas (claves, tokens, correos, binarios). Los
+          # patrones personales se aplican únicamente en local, antes de cada commit.
+          f="$RUNNER_TEMP/patrones.txt"
+          printf 'patron-inexistente-ffmd\n' > "$f"
+          FFMD_SCAN_PRIVATE_FILE="$f" sh scripts/exposure-scan.sh
+
+  build:
+    needs: static
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Descargar y verificar fuentes
+        run: sh scripts/fetch-and-verify.sh "$RUNNER_TEMP/src"
+      - name: Compilar (contenedor sin red)
+        run: sh scripts/container-build.sh "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-out
+          path: ${{ runner.temp }}/out
+          retention-days: 7
+          if-no-files-found: error
+
+  test-windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-out
+          path: ${{ runner.temp }}/out
+      - name: Pruebas (suite rápida)
+        shell: powershell
+        run: ./tests/Run-All.ps1 -Ffmd "$env:RUNNER_TEMP/out" -Trabajo "$env:RUNNER_TEMP/work" -Suite rapida
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-test-results
+          path: ${{ runner.temp }}/work/resultados-rapida
+          retention-days: 14

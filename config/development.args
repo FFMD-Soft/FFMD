@@ -1,0 +1,22 @@
+# FFMD: perfil de DESARROLLO. NUNCA se publica como release.
+#
+# Mismo conjunto de componentes que producción (para reproducir sus fallos), con
+# símbolos de depuración y sin strip. El artefacto de CI caduca en 7 días y se
+# marca "DEBUG - NO DISTRIBUIR".
+#
+# Una línea '@archivo' incluye otro perfil del mismo directorio (scripts/lib.sh).
+# configure procesa las opciones en orden: las de abajo prevalecen.
+#
+# Notas de configure 9.1:
+#   - '--enable-debug=N' solo fija el nivel; hace falta '--enable-debug' para anular
+#     el '--disable-debug' heredado de producción.
+#   - '--extra-cflags' sustituye (no acumula) el valor anterior: se repite completo.
+#   - Con debug activo, configure omite '-Wl,--pic-executable' en mingw32: el PE de
+#     desarrollo no es idéntico en estructura al de producción.
+
+@production.args
+
+--enable-debug
+--enable-debug=3
+--disable-stripping
+--extra-cflags=-O2 -ffile-prefix-map=/build=.

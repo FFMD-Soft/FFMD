@@ -1,0 +1,17 @@
+# PLANTILLA INACTIVA: Dependabot solo lee .github/dependabot.yml. Se activará (git mv)
+# cuando el propietario autorice PR automáticas de actualización.
+# Propone, como PR revisables, nuevas versiones de las acciones (fijadas por SHA) y del
+# digest de la imagen base. Ninguna PR se fusiona sin revisión ni sin actualizar
+# versions.lock.json (MAINTENANCE.md §2).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 2

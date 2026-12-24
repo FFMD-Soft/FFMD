@@ -1,0 +1,8 @@
+# Toda modificación de la cadena de suministro exige revisión del propietario.
+*                       @MayorFabDV
+/versions.lock.json     @MayorFabDV
+/config/                @MayorFabDV
+/scripts/               @MayorFabDV
+/docker/                @MayorFabDV
+/keys/                  @MayorFabDV
+/.github/               @MayorFabDV

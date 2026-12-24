@@ -1,0 +1,77 @@
+# FFMD: perfil de PRODUCCIÓN (único perfil publicable). FFmpeg 9.1, LGPL-2.1-or-later.
+#
+# Objetivo: dos ejecutables estáticos para Windows x64 que
+#   - leen cualquier archivo multimedia local con los demuxers, decodificadores y
+#     parsers nativos de FFmpeg (sin bibliotecas externas);
+#   - escriben solo WAV PCM s16le (p. ej. -vn -ac 1 -ar 16000 -c:a pcm_s16le);
+#   - informan con ffprobe (duración, flujos).
+#
+# Formato: una opción por línea; '#' inicia un comentario. scripts/validate-profile.sh
+# comprueba cada nombre de componente contra 'configure --list-*' y rechaza
+# --enable-gpl, --enable-version3, --enable-nonfree y cualquier --enable-lib*.
+
+# --- Destino y enlazado -----------------------------------------------------
+--target-os=mingw32
+--arch=x86_64
+--cross-prefix=x86_64-w64-mingw32-
+--pkg-config-flags=--static
+--enable-static
+--disable-shared
+--disable-debug
+--disable-doc
+--disable-ffplay
+--enable-ffmpeg
+--enable-ffprobe
+--enable-w32threads
+
+# --- Sin detección automática: nada externo salvo zlib ----------------------
+--disable-autodetect
+--enable-zlib
+--disable-network
+--disable-avdevice
+--disable-devices
+--disable-hwaccels
+
+# --- Sin libswscale ---------------------------------------------------------------
+# Solo la usan filtros de vídeo (scale y otros fuera de la lista blanca) y ffplay;
+# ffmpeg y ffprobe no dependen de ella y fftools protege su uso con CONFIG_SWSCALE.
+# Retira del binario 10 CVE sin corregir en 9.1 (libswscale y vf_scale; G1 §5).
+# Consecuencia: no hay conversión de formato de píxel ni escalado; los grafos de vídeo
+# que la necesiten fallan. Las órdenes documentadas (-vn) no crean grafos de vídeo.
+--disable-swscale
+
+# --- Escritura: solo WAV PCM s16le ------------------------------------------
+--disable-encoders
+--enable-encoder=pcm_s16le
+--disable-muxers
+--enable-muxer=wav
+
+# --- Entrada: solo archivos locales -----------------------------------------
+--disable-protocols
+--enable-protocol=file
+
+# --- Endurecimiento de lectura -----------------------------------------------
+# Demuxers que hacen que un archivo abra otros recursos (listas, manifiestos,
+# secuencias de imágenes, archivos hermanos o red) o que no aportan lectura de
+# audio local. Ver docs/G1-SEGURIDAD.md §3.
+--disable-demuxer=hls,dash,concat,imf,sdp,rtp,rtsp,sap,ffmetadata,image2,image2pipe,webm_dash_manifest,mpjpeg,avisynth,vapoursynth,mlv,vobsub
+
+# CVE-2026-125243 (jpeglsdec) no está corregido en 9.1. Con el decodificador
+# desactivado, jpeglsdec.o no se compila y mjpegdec rechaza SOF55/LSE (ENOSYS).
+--disable-decoder=jpegls
+
+# Único consumidor de dovi_rpuenc (CVE-2026-125258) con los codificadores desactivados.
+--disable-bsf=dovi_rpu
+
+# --- Filtros: solo los que exige o inserta la CLI ----------------------------
+# ffmpeg_select de configure (sin ellos, configure desactiva ffmpeg):
+#   aformat alphamerge anull atrim crop format hflip null rotate transpose trim vflip
+# Instanciados en tiempo de ejecución por fftools o por la negociación de lavfi (audio):
+#   apad aresample      ('scale', el conversor de vídeo, no existe: --disable-swscale)
+# buffer, abuffer, buffersink y abuffersink se compilan siempre (no son seleccionables).
+--disable-filters
+--enable-filter=aformat,alphamerge,anull,apad,aresample,atrim,crop,format,hflip,null,rotate,transpose,trim,vflip
+
+# --- Determinismo -------------------------------------------------------------
+--extra-cflags=-O2 -ffile-prefix-map=/build=.
+--extra-ldflags=-static -static-libgcc -Wl,--no-insert-timestamp

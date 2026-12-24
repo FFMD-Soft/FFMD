@@ -1,0 +1,50 @@
+# Vigilancia semanal: nuevas versiones de FFmpeg o zlib y cambios en la página de
+# seguridad de FFmpeg. Solo abre un issue; nunca compila, actualiza ni publica.
+name: watch
+
+# Solo manual en la configuración inicial. La programación semanal
+# ('17 6 * * 1') se reactivará cuando el propietario lo autorice.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Comparar con el lock
+        run: |
+          set -eu
+          c() { curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 60 "$1"; }
+          ff=$(python3 -I -c 'import json; print(json.load(open("versions.lock.json"))["ffmpeg"]["version"])')
+          zl=$(python3 -I -c 'import json; print(json.load(open("versions.lock.json"))["zlib"]["version"])')
+          avisos=""
+          ult=$(c https://ffmpeg.org/releases/ | grep -o 'ffmpeg-[0-9][0-9.]*\.tar\.xz"' | sed 's/^ffmpeg-//; s/\.tar\.xz"$//' | sort -V | tail -n 1)
+          [ "$ult" = "$ff" ] || avisos="$avisos\n- FFmpeg: última versión publicada $ult (lock: $ff)."
+          zult=$(c https://zlib.net/ | grep -o 'zlib-[0-9][0-9.]*\.tar\.xz' | sed 's/^zlib-//; s/\.tar\.xz$//' | sort -V | tail -n 1)
+          [ "$zult" = "$zl" ] || avisos="$avisos\n- zlib: última versión publicada $zult (lock: $zl)."
+          seg=$(c https://ffmpeg.org/security.html | sha256sum | cut -c1-64)
+          prev=$(cat .github/watch-security.sha256 2>/dev/null || echo ninguno)
+          [ "$seg" = "$prev" ] || avisos="$avisos\n- ffmpeg.org/security.html cambió (sha256 $seg; registrado $prev)."
+          if [ -n "$avisos" ]; then
+            titulo="watch: cambios en dependencias ($(date -u +%Y-%m-%d))"
+            cuerpo=$(printf 'Detectado por watch.yml:%b\n\nProcedimiento: MAINTENANCE.md. No se ha compilado ni publicado nada.\n' "$avisos")
+            if ! gh issue list --state open --search "watch: cambios en dependencias in:title" --json number --jq '.[0].number' | grep -q .; then
+              gh issue create --title "$titulo" --body "$cuerpo"
+            else
+              n=$(gh issue list --state open --search "watch: cambios en dependencias in:title" --json number --jq '.[0].number')
+              gh issue comment "$n" --body "$cuerpo"
+            fi
+          fi

@@ -1,0 +1,149 @@
+# Compilación EXPERIMENTAL: misma cadena que una release, pero sin atestaciones (que
+# quedarían para siempre en el registro público de Sigstore), sin release y sin ningún
+# permiso de escritura. Solo se lanza a mano. Los artefactos caducan a los 14 días.
+name: experimental
+
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: 'Suite de pruebas en Windows'
+        type: choice
+        options: [rapida, completa]
+        default: rapida
+
+permissions:
+  contents: read
+
+concurrency:
+  group: experimental
+  cancel-in-progress: false
+
+env:
+  RELEASE: '9.1-ffmd.0'   # identificador experimental; nunca se publica
+
+jobs:
+  sources:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sh scripts/fetch-and-verify.sh "$RUNNER_TEMP/src"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exp-sources
+          path: ${{ runner.temp }}/src
+          retention-days: 14
+          if-no-files-found: error
+
+  build:
+    needs: sources
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: a
+            runner: ubuntu-24.04
+          - id: b
+            runner: ubuntu-22.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: exp-sources
+          path: ${{ runner.temp }}/src
+      - run: sh scripts/fetch-and-verify.sh "$RUNNER_TEMP/src"   # reverifica sin descargar
+      - run: sh scripts/container-build.sh "$RUNNER_TEMP/src" "$RUNNER_TEMP/out"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exp-out-${{ matrix.id }}
+          path: ${{ runner.temp }}/out
+          retention-days: 14
+
+  checks:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: exp-out-a, path: '${{ runner.temp }}/a' }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: exp-out-b, path: '${{ runner.temp }}/b' }
+      - name: Barrera de licencia, repetida fuera del contenedor
+        run: |
+          sh scripts/license-gate.sh "$RUNNER_TEMP/a/build-meta"
+          sh scripts/license-gate.sh --post "$RUNNER_TEMP/a/build-meta"
+      - name: Reproducibilidad (dos runners)
+        run: sh scripts/verify-repro.sh "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+
+  test-windows:
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: exp-out-a, path: '${{ runner.temp }}/out' }
+      - name: Pruebas
+        shell: powershell
+        env:
+          SUITE: ${{ inputs.suite }}
+        run: ./tests/Run-All.ps1 -Ffmd "$env:RUNNER_TEMP/out" -Trabajo "$env:RUNNER_TEMP/work" -Suite $env:SUITE
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exp-test-results
+          path: ${{ runner.temp }}/work/resultados-*
+          retention-days: 14
+
+  package:
+    needs: [checks, test-windows]
+    if: always() && needs.checks.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      FFMD_REPRO: 'experimental: idénticos en ubuntu-24.04 y ubuntu-22.04 (job checks)'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: exp-sources, path: src }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: exp-out-a, path: '${{ runner.temp }}/out' }
+      - name: ZIP, código fuente correspondiente y SBOM
+        run: |
+          o="$RUNNER_TEMP/out"
+          python3 -I scripts/package.py binaries "$o" "$RELEASE"
+          python3 -I scripts/package.py source "$o" "$RELEASE"
+          python3 -I scripts/package.py sbom "$o" "$RELEASE"
+          mkdir -p "$RUNNER_TEMP/dist"
+          cp "$o"/ffmd-ffmpeg-*-win64.zip "$o"/ffmd-ffmpeg-*-src.tar.xz "$o"/ffmd-ffmpeg-*.spdx.json \
+             "$o"/BUILD-INFO.json "$o"/ffmpeg.exe "$o"/ffprobe.exe "$RUNNER_TEMP/dist/"
+      - name: Paquetes fuente del toolchain (conservador)
+        run: |
+          sh scripts/fetch-toolchain-src.sh "$RUNNER_TEMP/tc" "$RELEASE"
+          cp "$RUNNER_TEMP/tc"/ffmd-toolchain-src-*.tar "$RUNNER_TEMP/dist/"
+      - name: Manifiesto SHA-256
+        run: ( cd "$RUNNER_TEMP/dist" && sha256sum -- * > SHA256SUMS && cat SHA256SUMS )
+      - name: Reconstrucción solo desde el tarball fuente
+        run: sh scripts/rebuild-from-source.sh "$RUNNER_TEMP"/dist/ffmd-ffmpeg-*-src.tar.xz "$RUNNER_TEMP/dist/SHA256SUMS"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: exp-dist
+          path: ${{ runner.temp }}/dist
+          retention-days: 14
+          if-no-files-found: error
